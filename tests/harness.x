@@ -43,11 +43,16 @@
 ; A session fed LINES, its dice from SEED, the people playing HUMAN:
 ; (STATUS . OUTPUT), the output the session wrote, prompts and all.
 ; HUMAN tutorial runs the tutorial first.  spec-session-against has the
-; opponent OPP play the other sides, not the engine.
+; opponent OPP play the other sides, not the engine; spec-session-match
+; plays a match to LENGTH points.
 (def spec-session (fn (_ lines seed human) (spec-session-against lines seed human (opponent-engine))))
 
-(def spec-session-against
-  (fn (_ lines seed human opp)
+(def spec-session-against (fn (_ lines seed human opp) (%spec-session lines seed human opp ())))
+
+(def spec-session-match (fn (_ lines seed human length) (%spec-session lines seed human (opponent-engine) length)))
+
+(def %spec-session
+  (fn (_ lines seed human opp length)
     (def in (Vector of lines))
     (def out (Vector of ()))
     (def io
@@ -56,7 +61,8 @@
               ((fn (_ ls) (if (null? ls) () (do (Vector set! 0 (rest ls) in) (first ls)))) (Vector ref 0 in)))
             (fn (_ text) (Vector set! 0 (pair text (Vector ref 0 out)) out))))
     ((fn (_ status) (pair status (Str8 join "" (List reverse (Vector ref 0 out)))))
-     (if (eq? human (lit tutorial)) (play-run io (Random sw seed) (lit white) "tutorial" opp) (play-run io (Random sw seed) human "" opp)))))
+     (if (eq? human (lit tutorial)) (play-run io (Random sw seed) (lit white) "tutorial" opp ())
+       (play-run io (Random sw seed) human "" opp length)))))
 
 ; #t when NEEDLE is in TEXT.
 (def spec-has? (fn (_ needle text) (not (null? (Str8 index-of needle text)))))
@@ -172,3 +178,9 @@
     (def lib (%module-resolve (lit backgammon/met-convert)))
     (def tail "lib/backgammon/met-convert.x")
     (Str8 append (str-byte-sub lib 0 (- (str-byte-len lib) (str-byte-len tail))) rel)))
+
+; --- a match ----------------------------------------------------------------------
+(import backgammon/game game-match game-crawford? game-set-match!)
+(import backgammon/match match-make match-length match-score match-winner match-game match-count! match-text
+  match-won-text match-chance take-point MONEY-TAKE-POINT match-take-point)
+(import backgammon/tui tui-match! tui-match)

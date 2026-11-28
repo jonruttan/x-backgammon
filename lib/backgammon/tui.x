@@ -41,7 +41,9 @@
 (import backgammon/coach coach-judge)
 (import backgammon/game game-new game-pos game-dice game-result game-over? game-turn game-set-dice!
   game-play! game-undo! game-plays game-cube game-owner game-offered? game-to-roll? game-roll! game-double!
-  game-take! game-pass!)
+  game-take! game-pass! game-crawford?)
+(import backgammon/match match-make match-length match-score match-winner match-game match-count! match-text
+  match-won-text)
 (import backgammon/cube cube-double? cube-take?)
 (import backgammon/play side-word result-text)
 (import backgammon/record xgid-text xgid-game record-save!)
@@ -61,8 +63,9 @@
 ; tui-events!; the coach's word, whether it is on, and the hint shown;
 ; and in the tutorial the lesson's index, else (), whether its card is
 ; shown, and whether it has been answered right; the session's games
-; done with, oldest first, for a .mat file; and the opponent playing the
-; sides the people do not.
+; done with, oldest first, for a .mat file; the opponent playing the
+; sides the people do not; and the match being played, from
+; backgammon/match, or () for money.
 
 (def %game 0)
 (def %rnd 1)
@@ -90,6 +93,7 @@
 (def %learned 23)
 (def %games 24)
 (def %opp 25)
+(def %match 26)
 
 (def %get (fn (_ st i) (Vector ref i st)))
 (def %put! (fn (_ st i v) (Vector set! i v st)))
@@ -120,15 +124,19 @@
     ((fn (_ g) (if (if (%lesson? st) #t (null? (game-past g))) (%get st %games) (List append (%get st %games) (list g))))
      (%get st %game))))
 
+; A new game, of the match when there is one: a match won starts again,
+; of the same length.
 (def %new-game!
   (fn (_ st)
-    (def g (game-new (%get st %rnd)))
+    (def m ((fn (_ m) (if (null? m) () (if (null? (match-winner m)) m (match-make (match-length m))))) (%get st %match)))
+    (unless (null? m) (unless (same? m (%get st %match)) (do (%put! st %match m) (%put! st %score (pair 0 0)))))
+    (def g (if (null? m) (game-new (%get st %rnd)) (match-game m (%get st %rnd))))
     (%keep-game! st)
     (%put! st %game g)
     (%put! st %lesson ())
     (%put! st %card #f)
     (%clear-play! st)
-    (%put! st %coach "")
+    (%put! st %coach (if (if (game-crawford? g) (%get st %coaching) #f) %crawford-word ""))
     (%put! st %scored ())
     (%put! st %msg "")
     (%put! st %last
@@ -141,7 +149,7 @@
 ; HUMAN: white, black, both or none; the opponent OPP the other sides.
 (def tui-make
   (fn (_ rnd human opp)
-    (def st (Vector make 26 ()))
+    (def st (Vector make 27 ()))
     (%put! st %opp opp)
     (%put! st %rnd rnd)
     (%put! st %human human)
@@ -154,6 +162,21 @@
     (%put! st %coaching #t)
     (%new-game! st)
     st))
+
+(def %crawford-word "The Crawford game: neither side may double.")
+
+; ST playing a match to N points from a new game.
+(def tui-match!
+  (fn (_ st n)
+    (%put! st %match (match-make n))
+    (%put! st %score (pair 0 0))
+    (%put! st %games ())
+    (%put! st %game ())
+    (%put! st %events ())
+    (%new-game! st)
+    st))
+
+(def tui-match (fn (_ st) (%get st %match)))
 
 (def tui-game (fn (_ st) (%get st %game)))
 (def tui-quit? (fn (_ st) (%get st %quit)))
@@ -234,15 +257,24 @@
 
 ; --- plays ------------------------------------------------------------------------
 
-(def %result-text (fn (_ r) (Str8 append (result-text r) ".  n starts the next game.")))
+; The result R said, and what n does next, once it is counted in ST.
+(def %result-text
+  (fn (_ st r)
+    (def m (%get st %match))
+    (Str8 append (result-text r) ".  "
+      (if (if (null? m) #t (null? (match-winner m))) "n starts the next game."
+        (Str8 append (match-won-text m) ".  n starts a new match.")))))
 
 ; The result R counted in the games won, by SIGN: 1 to count it, -1 to
-; take it back.
+; take it back; in a match, counted in the match.
 (def %count!
   (fn (_ st r sign)
-    (def s (%get st %score))
-    (def n (int* sign (%2nd r)))
-    (%put! st %score (if (int= (first r) WHITE) (pair (int+ (first s) n) (rest s)) (pair (first s) (int+ (rest s) n))))))
+    (def m (%get st %match))
+    (if (null? m)
+      ((fn (_ s n)
+         (%put! st %score (if (int= (first r) WHITE) (pair (int+ (first s) n) (rest s)) (pair (first s) (int+ (rest s) n)))))
+       (%get st %score) (int* sign (%2nd r)))
+      (do (match-count! m (%get st %game) r sign) (%put! st %score (match-score m))))))
 
 ; The side to move's play PL made; HOW says how, "played", "had to play"
 ; or "cannot move".  SHOWN is #t when its steps were made one at a time,
@@ -285,7 +317,7 @@
       ((game-over? g)
         (do (%count! st (game-result g) 1)
             (%put! st %scored (game-result g))
-            (%put! st %msg (%result-text (game-result g)))
+            (%put! st %msg (%result-text st (game-result g)))
             (%event! st (pair (lit over) (game-result g)))))
       ((null? (game-dice g)) ())
       (#t (%roll-event! st)))))
@@ -619,7 +651,8 @@
                  (Str8 join "  ·  "
                    (List map (fn (_ r) (if (eq? r (first ranked)) (play-text (rest r))
                                          (Str8 append (play-text (rest r)) " " (%score-text (int- (first r) best)))))
-                     (List take 3 ranked))))))
+                     (List take 3 ranked)))
+                 (if (game-crawford? g) "  ·  no doubling: the Crawford game" ""))))
            (eval-ranked (game-pos g) (first (game-dice g)) (%2nd (game-dice g))))))))
 
 (def %coach-toggle!
@@ -695,6 +728,9 @@
       ((str=? cmd "") ())
       ((if (str=? cmd "q") #t (str=? cmd "quit")) (%put! st %quit #t))
       ((str=? cmd "new") (%new-game! st))
+      ((if (null? (%get st %match)) #f (str=? cmd "tutorial")) (%put! st %msg "The lessons are played for money, not in a match."))
+      ((if (null? (%get st %match)) #f (if (str=? cmd "xgid") (not (null? (rest words))) #f))
+        (%put! st %msg "A position is played for money, not in a match."))
       ((str=? cmd "tutorial")
         ((fn (_ n)
            (if (if (number? n) (if (int< 0 n) (not (int< lesson-count n)) #f) #f) (tui-lesson! st (int- n 1))
@@ -1022,13 +1058,22 @@
         (Screen put screen 16 (int+ x 2) "●" (Style make (list (lit bold)) (%side-fg side) %felt))
         (Screen put screen 16 (int+ x 4) (%side-text st p side) (Style make (if (eq? side to-move) (list (lit bold)) ()) () ()))))
     (def end (side! BLACK (int+ 3 (side! WHITE x))))
-    (def s (%get st %score))
-    (Screen put screen 16 (int+ end 2) (Str8 append "points " (%num (first s)) "-" (%num (rest s)) "  " (%cube-text st))
+    (Screen put screen 16 (int+ end 2) (Str8 append (%points-text st) "  " (%cube-text st))
       (Style make (list (lit dim)) () ()))
     (Screen put screen 17 x (%get st %last) 0)
     (Screen put screen 18 x (%note st) (Style make (list (lit bold)) () ()))
     (Screen put screen (int- rows 1) x (%line-text st)
       (Style make (if (if (null? (%get st %command)) (if (str=? (%get st %input) "") (null? (%choices st)) #f) #f) (list (lit dim)) ()) () ()))))
+
+; #t while the Crawford game is being played.
+(def %crawford-on? (fn (_ st) ((fn (_ g) (if (game-over? g) #f (game-crawford? g))) (%get st %game))))
+
+; The points won as the status line says them: the match's score, or
+; for money "points 3-1".
+(def %points-text
+  (fn (_ st)
+    ((fn (_ m s) (if (null? m) (Str8 append "points " (%num (first s)) "-" (%num (rest s))) (match-text m (%crawford-on? st))))
+     (%get st %match) (%get st %score))))
 
 ; The cube as the status line says it: its value, and whose it is.
 (def %cube-text
@@ -1122,9 +1167,11 @@
 ; of the checker picked, or (); dests, the places it can go; cursor,
 ; (TOP . SLOT); human, white, black, both or none; last, msg and line,
 ; the texts; help, the lines of the keys while they are shown, else ();
-; score, the points won, (WHITE . BLACK); cube, (VALUE . OWNER), OWNER
-; () while it is in the middle; and choices, the labels of a person's
-; choices on the cube, ("Roll" "Double") or ("Take" "Pass"), else ().
+; score, the points won, (WHITE . BLACK); match, a match's (LENGTH .
+; CRAWFORD), CRAWFORD #t in the Crawford game, or () for money; cube,
+; (VALUE . OWNER), OWNER () while it is in the middle; and choices, the
+; labels of a person's choices on the cube, ("Roll" "Double") or
+; ("Take" "Pass"), else ().
 (def tui-view
   (fn (_ st)
     (def g (%get st %game))
@@ -1146,6 +1193,7 @@
           (pair (lit help) (%over-lines st))
           (pair (lit lesson) (%get st %lesson))
           (pair (lit score) (%get st %score))
+          (pair (lit match) ((fn (_ m) (if (null? m) () (pair (match-length m) (%crawford-on? st)))) (%get st %match)))
           (pair (lit cube) (%cube st))
           (pair (lit choices) (List map first (%choices st))))))
 
@@ -1153,5 +1201,5 @@
 (def tui-human? (fn (_ st side) (%human? st side)))
 
 (provide backgammon/tui
-  tui-make tui-game tui-game! tui-games tui-lesson! tui-command! tui-quit? tui-message tui-last tui-done tui-score
+  tui-make tui-match! tui-match tui-game tui-game! tui-games tui-lesson! tui-command! tui-quit? tui-message tui-last tui-done tui-score
   tui-engine-to-move? tui-auto-play! tui-solve-due? tui-solve-note! tui-solve! tui-key! tui-draw! tui-events! tui-view tui-counts tui-human?)

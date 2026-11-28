@@ -593,8 +593,14 @@
     (def human (%get view (lit human)))
     (%card! g c 90 WHITE p turn human)
     (%card! g c 166 BLACK p turn human)
-    ((fn (_ s) (%text! g c %px 252 (Str8 append "Points  " (io-display-to-str (first s)) " - " (io-display-to-str (rest s))) 12 %c-text))
-     (%get view (lit score)))
+    ; a match's score in two lines, the sides' points and then the length,
+    ; to fit the panel's width
+    ((fn (_ s m)
+       (if (null? m)
+         (%text! g c %px 252 (Str8 append "Points  " (io-display-to-str (first s)) " - " (io-display-to-str (rest s))) 12 %c-text)
+         (do (%text! g c %px 250 (Str8 append "White " (io-display-to-str (first s)) ", Black " (io-display-to-str (rest s))) 10 %c-text)
+             (%text! g c %px 266 (Str8 append "to " (io-display-to-str (first m)) (if (rest m) ", Crawford" "")) 10 %c-text))))
+     (%get view (lit score)) (%get view (lit match)))
     (%text! g c %fx 718 (%get view (lit last)) 14 %c-text)
     (%text! g c %fx 746 (%get view (lit msg)) 14 %c-gold)
     (%text! g c %fx 774 (%get view (lit line)) 10 %c-dim)

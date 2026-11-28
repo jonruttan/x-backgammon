@@ -12,13 +12,17 @@
 ; the dice's source; the result once the game is over, (WINNER POINTS
 ; KIND), else (); the cube's value; its owner, the side that may double
 ; next, or () while it is in the middle; and whether the side to move
-; has doubled and the other is to take or pass.
+; has doubled and the other is to take or pass; and in a match, the
+; score as the game began, (LENGTH WHITE BLACK STANDING), STANDING pre
+; before the Crawford game, crawford in it and post after it, else ()
+; for a game played for money.
 ;
 ; The first roll is one die each, rolled again while they match; the
 ; higher die moves first and plays both.  After that a side that may
 ; double chooses before it rolls: to roll, or to double.  A double
 ; taken doubles the cube, which the taker then owns; a double passed
-; loses the game at the cube's value.  The cube goes no higher than 64.
+; loses the game at the cube's value.  The cube goes no higher than 64,
+; and is not used in a match's Crawford game.
 ; A game won is worth KIND times the cube, KIND 1 for a single game, 2
 ; for a gammon and 3 for a backgammon; KIND is 0 for a double passed.
 
@@ -38,6 +42,7 @@
 (def %g-cube 5)
 (def %g-owner 6)
 (def %g-offered 7)
+(def %g-match 8)
 
 (def CUBE-MAX 64)
 
@@ -50,22 +55,31 @@
 (def game-cube (fn (_ g) (Vector ref %g-cube g)))
 (def game-owner (fn (_ g) (Vector ref %g-owner g)))
 (def game-offered? (fn (_ g) (Vector ref %g-offered g)))
+(def game-match (fn (_ g) (Vector ref %g-match g)))
+
+; #t when G is a match's Crawford game.
+(def game-crawford? (fn (_ g) ((fn (_ m) (if (null? m) #f (eq? (List ref 3 m) (lit crawford)))) (game-match g))))
+
+; G as a game of a match: M is (LENGTH WHITE BLACK STANDING), as above.
+(def game-set-match! (fn (_ g m) (Vector set! %g-match m g) g))
 
 ; #t when the side to move has still to roll, and may double first.
 (def game-to-roll? (fn (_ g) (if (game-over? g) #f (if (game-offered? g) #f (null? (game-dice g))))))
 
-; #t when SIDE may double G's cube: it is in the middle or SIDE's, and
-; below its highest.
+; #t when SIDE may double G's cube: it is in the middle or SIDE's,
+; below its highest, and G is not a Crawford game.
 (def game-may-double?
   (fn (_ g side)
-    (if (int< (game-cube g) CUBE-MAX) ((fn (_ o) (if (null? o) #t (int= o side))) (game-owner g)) #f)))
+    (match ((game-crawford? g) #f)
+           ((int< (game-cube g) CUBE-MAX) ((fn (_ o) (if (null? o) #t (int= o side))) (game-owner g)))
+           (#t #f))))
 
 (def %die (fn (_ rnd) (int+ 1 (rnd int 6))))
 
 ; Two dice from G's source.
 (def game-throw (fn (_ g) ((fn (_ rnd) (list (%die rnd) (%die rnd))) (Vector ref %g-rnd g))))
 
-(def %game (fn (_ p dice rnd) (Vector of p dice () rnd () 1 () #f)))
+(def %game (fn (_ p dice rnd) (Vector of p dice () rnd () 1 () #f ())))
 
 ; A new game drawing its dice from RND, its first roll made.
 (def game-new
@@ -175,4 +189,4 @@
 (provide backgammon/game
   CUBE-MAX game-pos game-dice game-past game-result game-over? game-turn game-cube game-owner game-offered?
   game-to-roll? game-may-double? game-throw game-new game-at game-set-dice! game-set-cube! game-play! game-roll! game-double!
-  game-take! game-pass! game-undo! game-plays)
+  game-take! game-pass! game-undo! game-plays game-match game-crawford? game-set-match!)

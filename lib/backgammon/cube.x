@@ -23,13 +23,21 @@
 ; seventh to its count.  It doubles when that exceeds the other's count
 ; by 4 or less, redoubles by 3 or less, and a double is taken when it
 ; exceeds the other's by 2 or more.
+;
+; Those are the thresholds for money.  In a match they move by how far
+; the take point at the score, worked from the match equity table, is
+; from money's 25%.  A side never doubles when winning the game at the
+; cube's value already wins it the match; after the Crawford game the
+; side behind doubles at once; and on the last roll of a bear-off a side
+; doubles when the doubled game raises its chance of the match.
 
 (module backgammon/cube)
 
-(import backgammon/board pos-me pos-opp pos-me-pips pos-opp-pips)
+(import backgammon/board WHITE pos-me pos-opp pos-me-pips pos-opp-pips)
 (import backgammon/eval eval-contact? eval-home)
 (import backgammon/bearoff BEAROFF-ONE bearoff-table bearoff-max bearoff-rank bearoff-win bearoff-chance)
-(import backgammon/game game-pos game-turn game-owner)
+(import backgammon/game game-pos game-turn game-owner game-cube game-match)
+(import backgammon/match match-chance match-take-point MONEY-TAKE-POINT)
 (import x/core/doors int+ int- int* int/ int< int=)
 
 ; The checkers past N on a point holding C.
@@ -67,17 +75,83 @@
 ; #t when the side COUNT reads is sure to be off in its next roll.
 (def %sure? (fn (_ t r) (int= (bearoff-chance t r 1) BEAROFF-ONE)))
 
+; --- the thresholds -----------------------------------------------------------------
+;
+; For money, as percentages and in the Keith count's sevenths of a pip.
+
+(def DOUBLE-AT 68)
+(def TAKE-AT 22)
+(def SURE-TAKE-AT 25)
+(def KEITH-DOUBLE 28)
+(def KEITH-REDOUBLE 21)
+(def KEITH-TAKE 14)
+
+; In a match the thresholds move with the score: by SHIFT, how far the
+; take point at the score, from backgammon/match, is from money's, in
+; millionths.  A Keith margin moves at the rate the money thresholds
+; give: the points between the double and the pass (100 less TAKE-AT,
+; less DOUBLE-AT) span the sevenths between KEITH-DOUBLE and KEITH-TAKE.
+(def %shift (fn (_ g) (if (null? (game-match g)) 0 (int- (match-take-point g) MONEY-TAKE-POINT))))
+
+; SHIFT, in millionths, in BEAROFF-ONE units: BEAROFF-ONE is 2^20, and
+; 2^20 / 10^6 is 1024 / 15625 after 1 / 16 is taken out.
+(def %in-table (fn (_ shift) (int/ (int* (int/ shift 16) 1024) 15625)))
+
+(def %in-keith
+  (fn (_ shift) (int/ (int* (int/ shift 100) (int- KEITH-DOUBLE KEITH-TAKE)) (int* (int- (int- 100 TAKE-AT) DOUBLE-AT) 100))))
+
+(def %percent (fn (_ n) (int/ (int* n BEAROFF-ONE) 100)))
+
+; --- a match's own choices -----------------------------------------------------------
+
+; #t when doubling raises nothing: the side to move in G, winning the
+; game at the cube's value, would already win the match.
+(def %dead?
+  (fn (_ g)
+    (def d (game-turn g))
+    (not (int< (match-chance g d d (game-cube g)) (match-chance g d d (int* 2 (game-cube g)))))))
+
+; #t after the Crawford game when the side to move in G trails, the
+; other a point from the match.
+(def %trailing?
+  (fn (_ g)
+    (def m (game-match g))
+    (if (eq? (List ref 3 m) (lit post))
+      ((fn (_ me opp) (if (int= (int- (first m) opp) 1) (not (int= (int- (first m) me) 1)) #f))
+       (List ref (if (int= (game-turn g) WHITE) 1 2) m) (List ref (if (int= (game-turn g) WHITE) 2 1) m))
+      #f)))
+
+; The last roll in a match, the other side sure to be off next: doubling
+; when the doubled game raises the side to move's chance of the match,
+; WIN its chance of the game in BEAROFF-ONE units.  A pass leaves it no
+; worse than not doubling, so it is the doubled game against the cube as
+; it is: WIN times what a doubled win adds against the rest times what a
+; doubled loss takes, in thousandths to keep within 31 bits.
+(def %last-double?
+  (fn (_ g win)
+    (def d (game-turn g))
+    (def o (int- 1 d))
+    (def c (game-cube g))
+    (def p (int/ (int* win 1000) BEAROFF-ONE))
+    (int< (int* (int- 1000 p) (int/ (int- (match-chance g d o c) (match-chance g d o (int* 2 c))) 1000))
+          (int* p (int/ (int- (match-chance g d d (int* 2 c)) (match-chance g d d c)) 1000)))))
+
 ; Whether the side to move in G, still to roll, doubles.
 (def cube-double?
   (fn (_ g)
     (def p (game-pos g))
     (def t (%table-for p))
+    (def in-match (not (null? (game-match g))))
+    (def shift (%shift g))
     (match
+      ((if in-match (%dead? g) #f) #f)
+      ((if in-match (%trailing? g) #f) #t)
       ((eval-contact? p) #f)
       ((null? t)
-        (not (int< (if (null? (game-owner g)) 28 21) (%keith-lead p))))
+        (not (int< (int+ (if (null? (game-owner g)) KEITH-DOUBLE KEITH-REDOUBLE) (%in-keith shift)) (%keith-lead p))))
       (#t ((fn (_ win last)
-             (if last (int< (int/ BEAROFF-ONE 2) win) (not (int< win (int/ (int* 68 BEAROFF-ONE) 100)))))
+             (match (last (if in-match (%last-double? g win) (int< (int/ BEAROFF-ONE 2) win)))
+                    (#t (not (int< win (int- (%percent DOUBLE-AT) (%in-table shift)))))))
            (bearoff-win t (%rank-me t p) (%rank-opp t p)) (%sure? t (%rank-opp t p)))))))
 
 ; Whether the other side takes the double of the side to move in G.
@@ -85,11 +159,12 @@
   (fn (_ g)
     (def p (game-pos g))
     (def t (%table-for p))
+    (def shift (%shift g))
     (match
       ((eval-contact? p) #t)
-      ((null? t) (not (int< (%keith-lead p) 14)))
+      ((null? t) (not (int< (%keith-lead p) (int+ KEITH-TAKE (%in-keith shift)))))
       (#t ((fn (_ keep sure)
-             (not (int< keep (int/ (int* (if sure 25 22) BEAROFF-ONE) 100))))
+             (not (int< keep (int+ (%percent (if sure SURE-TAKE-AT TAKE-AT)) (%in-table shift)))))
            (int- BEAROFF-ONE (bearoff-win t (%rank-me t p) (%rank-opp t p))) (%sure? t (%rank-me t p)))))))
 
 (provide backgammon/cube cube-double? cube-take?)

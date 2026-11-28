@@ -20,7 +20,7 @@
 (import x/repl/term)
 (import x/tui/screen)
 (import x/core/doors io-display-to-str)
-(import backgammon/tui tui-make tui-command! tui-quit? tui-engine-to-move? tui-auto-play! tui-solve-due? tui-solve-note! tui-solve! tui-key! tui-draw! tui-events!)
+(import backgammon/tui tui-make tui-match! tui-command! tui-quit? tui-engine-to-move? tui-auto-play! tui-solve-due? tui-solve-note! tui-solve! tui-key! tui-draw! tui-events!)
 
 (def %esc (fn (_ text) (Str8 append "\x1b" text)))
 
@@ -119,12 +119,14 @@
       (#t (do (%act! st (%wait-key st screen reader)) (self st screen reader))))))
 
 ; Play on the terminal, the dice from RND, the people playing HUMAN and
-; the opponent OPP the other sides, the command START run first when it
-; is not "": the exit status.
+; the opponent OPP the other sides, a match to LENGTH points or money
+; when it is (), the command START run first when it is not "": the
+; exit status.
 (def app-run
-  (fn (_ rnd human start opp)
+  (fn (_ rnd human start opp length)
     (def size (Term window 0))
     (def st (tui-make rnd human opp))
+    (unless (null? length) (tui-match! st length))
     (unless (str=? start "") (tui-command! st start))
     (def screen (Screen make (rest size) (first size)))
     (def token (Term raw! 0))

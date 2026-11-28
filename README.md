@@ -10,6 +10,7 @@ turns that checks the move generator as perft checks a chess engine's.
 x -l backgammon -- play
 x -l backgammon -- play --side black --seed 7
 x -l backgammon -- play --window
+x -l backgammon -- play --match 5
 x -l backgammon -- play --tutorial
 x -l backgammon -- play --xgid XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:6
 x -l backgammon -- play --gnubg 127.0.0.1:4321
@@ -23,7 +24,8 @@ terminal, or in a window with `--window` or `--web` (below).  `--side`
 is the side you play, white (the default), black, both, or none to
 watch the engine play itself.  The dice are drawn from a seed, printed
 at the start when `--seed N` does not give one, so a game can be
-played again.  `--tutorial` starts with the lessons, `--xgid ID` from
+played again.  `--match N` plays a match to N points, not for money.
+`--tutorial` starts with the lessons, `--xgid ID` from
 a position, and `--gnubg ADDRESS` has GNU Backgammon play in place of
 the engine (all below).
 `--board` prints the starting board.  `--roll DD` prints every legal
@@ -94,6 +96,38 @@ each past the third on the 3-point, and 1 for each of the 4-, 5- and
 doubles when its count is at most 4 ahead of the other's (3 to
 redouble), and takes when the doubler's count is at least 2 ahead.
 `h` before a roll, or when doubled, says what the engine would do.
+
+## A match
+
+`--match N` plays a match to N points, from 1 to 25, the longest the
+match equity table below holds; the first side to N wins.  The score
+is shown on the board, in a window and a line at a time, as "White 2,
+Black 1, to 5".  Each game is worth what it would be for money, and the
+score counts the points won, past N when the last game takes a side
+there.  `new` plays the next game; once a side has won, the match is
+over, and `new` starts another of the same length.  The lessons and a
+position from an XGID are played for money, so `--tutorial` and
+`--xgid` are not taken with `--match`.
+
+The game after a side first comes within a point of N, the other side
+not, is the Crawford game: neither side may double in it, the score
+says "Crawford", and the hint says why.  After it, the side behind
+doubles at once.
+
+The engine's cube follows the score.  From the table it works out the
+take point: the chance a side doubled needs to take, from its chances
+of the match after passing, after losing the doubled game and after
+winning it, the cube taken as dead and gammons left out.  For money
+that is 25%; at 5-away each it is 23.9%, and at 2-away each 32.3%.
+The thresholds above move by how far the take point at the score is
+from 25%: the bear-off's 68% and 22%, and the Keith count's margins, at
+5 points of chance a pip, the rate the bear-off's 10 points between 68%
+and 78% give over the Keith count's 2 pips between doubling and
+passing.  A side does not double when winning the game at the cube's
+value already wins it the match, and on the last roll of a bear-off it
+doubles when the doubled game raises its chance of the match.  The
+engine's checker play, and so the coach's judgement of yours, is the
+same at any score: it counts in pips, with no term for the score.
 
 ## The tutorial
 
