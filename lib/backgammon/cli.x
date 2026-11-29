@@ -141,7 +141,7 @@
              ((if (null? match-to) #t (if (int< match-to 1) #t (int< MET-LENGTH match-to)))
                (Str8 append "--match takes a number of points from 1 to " (io-display-to-str MET-LENGTH)))
              ((Opts on? opts "-t") "--tutorial plays the lessons for money, not in a match")
-             ((not (null? xgid)) "--xgid plays a position for money, not in a match")
+             ((not (null? xgid)) "--xgid gives the match with the position, so --match is not taken with it")
              (#t ())))
     ; gnubg is connected to only once every option reads well
     (def opp

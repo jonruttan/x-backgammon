@@ -153,7 +153,7 @@ game the leader doubled by the trailer 2-away is left 50% by a pass.
     ((1 . #f) ("Black wins a gammon, 2 points.  Black wins the match, 2 to 0.  n starts a new match." (0 . 2)) (0 . 0) #t)
 
 
-### the lessons and a position are for money
+### the lessons are for money; a money position leaves the match
 
 ```backgammon
 (def st (tui-make (Random sw 1) 'white (opponent-engine)))
@@ -161,10 +161,69 @@ game the leader doubled by the trailer 2-away is left 50% by a pass.
 (tui-command! st "tutorial")
 (def mt-t (tui-message st))
 (tui-command! st "xgid XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:0:6")
-(write (list mt-t (tui-message st)))
+(write (list mt-t (tui-message st) (tui-match st) (tui-score st)))
 ```
 ---
-    ("The lessons are played for money, not in a match." "A position is played for money, not in a match.")
+    ("The lessons are played for money, not in a match." "The position is set." () (0 . 0))
+
+
+## positions and records
+
+### an XGID carries the length, the scores, white's first, and the Crawford game
+
+The scores are white's then black's, and the rules field is 1 in the
+Crawford game, as GNU Backgammon's SetXGID reads them; a side a point
+away outside the Crawford game is after it.
+
+```backgammon
+(def mt-x (fn (_ tail) (xgid-game (Str8 append "-b----E-C---eE---c-e----B-:0:0:1:" tail) (Random sw 1))))
+(def mt-c (mt-x "31:4:2:1:5:6"))
+(def mt-p (mt-x "31:4:2:0:5:6"))
+(write (list (game-match mt-c) (xgid-text mt-c) (game-match mt-p) (xgid-text mt-p) (game-match (mt-x "31:1:3:0:7:6"))
+             (pair? (game-dice (mt-x "00:4:2:1:5:6")))))
+```
+---
+    ((5 4 2 'crawford) "XGID=-b----E-C---eE---c-e----B-:0:0:1:31:4:2:1:5:6" (5 4 2 'post) "XGID=-b----E-C---eE---c-e----B-:0:0:1:31:4:2:0:5:6" (7 1 3 'pre) #t)
+
+
+### what cannot be a match's position says why
+
+```backgammon
+(write (List map (fn (_ id) (xgid-game id (Random sw 1)))
+  (list "-b----E-C---eE---c-e----B-:0:0:1:31:5:2:0:5:6" "-b----E-C---eE---c-e----B-:0:0:1:31:4:2:2:5:6"
+        "-b----E-C---eE---c-e----B-:0:0:1:31:3:2:1:5:6" "-b----E-C---eE---c-e----B-:1:1:1:31:4:2:1:5:6"
+        "-b----E-C---eE---c-e----B-:0:0:1:D:4:2:1:5:6")))
+```
+---
+    ("a score is a number of points below the match length" "in a match the rules are 1 for the Crawford game, else 0" "the Crawford game has one side alone a point from the match" "the cube stays in the middle at 1 in the Crawford game" "no double is offered in the Crawford game")
+
+
+### a match's position plays on in that match, on the board and a line at a time
+
+```backgammon
+(def st (tui-make (Random sw 1) 'white (opponent-engine)))
+(tui-command! st "xgid -b----E-C---eE---c-e----B-:0:0:1:31:4:2:1:5:6")
+(def s (Screen make 24 120))
+(spec-draw! st s)
+(def mt-r (spec-session '("xgid -b----E-C---eE---c-e----B-:0:0:1:31:4:2:1:5:6" "quit") 7 'white))
+(write (list (match-length (tui-match st)) (tui-score st) (spec-has? "White 4, Black 2, to 5, Crawford" (spec-rows s (list 16)))
+             (spec-has? "White 4, Black 2, to 5, Crawford.\n" (rest mt-r))))
+```
+---
+    (5 (4 . 2) #t #t)
+
+
+### a match's .mat file gives its length and each game's score
+
+```backgammon
+(def st (tui-make (Random sw 2) 'none (opponent-engine)))
+(tui-match! st 1)
+((fn (self n) (when (if (tui-engine-to-move? st) (int< n 400) #f) (do (tui-auto-play! st) (Heap collect) (self (+ n 1))))) 0)
+(def mt-mat (mat-text (tui-games st)))
+(write (str-byte-sub mt-mat 0 66))
+```
+---
+    " 1 point match\n\n Game 1\n White : 0                      Black : 0\n"
 
 
 ### --match takes 1 to the table's length, and not with the lessons or a position

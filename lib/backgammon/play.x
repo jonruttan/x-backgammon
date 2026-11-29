@@ -27,7 +27,7 @@
 (import backgammon/game game-new game-pos game-dice game-result game-over? game-turn game-throw
   game-set-dice! game-play! game-undo! game-plays game-cube game-offered? game-to-roll? game-roll!
   game-double! game-take! game-pass! game-past game-crawford?)
-(import backgammon/match match-make match-length match-winner match-game match-count! match-text match-won-text)
+(import backgammon/match match-make match-of-game match-length match-winner match-game match-count! match-text match-won-text)
 (import backgammon/show board-text)
 (import backgammon/record xgid-text xgid-game record-save!)
 (import backgammon/lesson lesson-count lesson-title lesson-lines lesson-ask lesson-cube? lesson-game lesson-judge
@@ -96,14 +96,21 @@
 (def %games
   (fn (_ st) ((fn (_ g) (if (null? (game-past g)) (%get st %s-games) (List append (%get st %s-games) (list g)))) (%get st %s-game))))
 
+; ST playing on in M, a match or () for money; the games kept for a
+; .mat file start again when the match changes.
+(def %match!
+  (fn (_ st m)
+    (unless (if (null? m) (null? (%get st %s-match)) (same? m (%get st %s-match)))
+      (do (%put! st %s-match m) (%put! st %s-games ())))))
+
 ; A new game, of the match when there is one, its score said first: a
 ; match won starts again, of the same length.
 (def %new-game!
   (fn (_ io st)
-    (def m ((fn (_ m) (if (null? m) () (if (null? (match-winner m)) m (match-make (match-length m))))) (%get st %s-match)))
-    (%put! st %s-match m)
-    (def g (if (null? m) (game-new (%get st %s-rnd)) (match-game m (%get st %s-rnd))))
     (%keep-game! st)
+    (%match! st ((fn (_ m) (if (null? m) () (if (null? (match-winner m)) m (match-make (match-length m))))) (%get st %s-match)))
+    (def m (%get st %s-match))
+    (def g (if (null? m) (game-new (%get st %s-rnd)) (match-game m (%get st %s-rnd))))
     (%put! st %s-game g)
     (unless (null? m) (%say io (Str8 append (match-text m (game-crawford? g)) ".\n")))
     (%say io (Str8 append "White rolls " (io-display-to-str (first (game-dice g)))
@@ -200,14 +207,15 @@
         (do (unless (game-undo! g (fn (_ side) (%human? st side))) (%say io "nothing of yours to take back\n")) #t))
       ((str=? line "new") (do (%new-game! io st) #t))
       ((str=? line "xgid") (do (%say io (Str8 append (xgid-text g) "\n")) #t))
-      ((if (null? (%get st %s-match)) #f (%starts? line "xgid "))
-        (do (%say io "A position is played for money, not in a match.\n") #t))
       ((if (null? (%get st %s-match)) #f (str=? line "tutorial"))
         (do (%say io "The lessons are played for money, not in a match.\n") #t))
       ((%starts? line "xgid ")
         ((fn (_ ng)
            (if (str? ng) (%say io (Str8 append "Not an XGID: " ng ".\n"))
-             (do (%keep-game! st) (%put! st %s-game ng)))
+             (do (%keep-game! st)
+                 (%match! st (match-of-game ng))
+                 (%put! st %s-game ng)
+                 (unless (null? (%get st %s-match)) (%say io (Str8 append (match-text (%get st %s-match) (game-crawford? ng)) ".\n")))))
            #t)
          (xgid-game (%trim (str-byte-sub line 5 (int- (str-byte-len line) 5))) (%get st %s-rnd))))
       ((%starts? line "save ")

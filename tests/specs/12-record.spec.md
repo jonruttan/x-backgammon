@@ -56,11 +56,11 @@ An XGID is a position as eXtreme Gammon and GNU Backgammon read it; a
 
 ```backgammon
 (write (List map (fn (_ id) (xgid-game id (Random sw 1)))
-  (list "XGID=-b----E-C" "-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:7:6" "-b----E-C---eE---c-e----Z-:0:0:1:00:0:0:0:0:6"
+  (list "XGID=-b----E-C" "-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:26:6" "-b----E-C---eE---c-e----Z-:0:0:1:00:0:0:0:0:6"
         "-b----E-C---eE---c-e----B-:0:0:1:71:0:0:0:0:6" "-b----E-C---eE---c-e----B-:7:0:1:00:0:0:0:0:6")))
 ```
 ---
-    ("an XGID has a position and nine fields after it, apart by colons" "only money games are played: the match length is 0" "a character of the position is not -, A to P or a to p" "the dice are 00, D or a roll such as 31" "the cube is a power of two from 0 to 6")
+    ("an XGID has a position and nine fields after it, apart by colons" "the match length is 0 for money, or 1 to 25 points" "a character of the position is not -, A to P or a to p" "the dice are 00, D or a roll such as 31" "the cube is a power of two from 0 to 6")
 
 
 ## the .mat file

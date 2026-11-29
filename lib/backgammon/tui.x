@@ -43,7 +43,7 @@
   game-play! game-undo! game-plays game-cube game-owner game-offered? game-to-roll? game-roll! game-double!
   game-take! game-pass! game-crawford?)
 (import backgammon/match match-make match-length match-score match-winner match-game match-count! match-text
-  match-won-text)
+  match-won-text match-of-game)
 (import backgammon/cube cube-double? cube-take?)
 (import backgammon/play side-word result-text)
 (import backgammon/record xgid-text xgid-game record-save!)
@@ -125,13 +125,14 @@
      (%get st %game))))
 
 ; A new game, of the match when there is one: a match won starts again,
-; of the same length.
+; of the same length, the games kept for a .mat file with it.
 (def %new-game!
   (fn (_ st)
-    (def m ((fn (_ m) (if (null? m) () (if (null? (match-winner m)) m (match-make (match-length m))))) (%get st %match)))
-    (unless (null? m) (unless (same? m (%get st %match)) (do (%put! st %match m) (%put! st %score (pair 0 0)))))
-    (def g (if (null? m) (game-new (%get st %rnd)) (match-game m (%get st %rnd))))
     (%keep-game! st)
+    (def m ((fn (_ m) (if (null? m) () (if (null? (match-winner m)) m (match-make (match-length m))))) (%get st %match)))
+    (unless (null? m)
+      (unless (same? m (%get st %match)) (do (%put! st %match m) (%put! st %score (pair 0 0)) (%put! st %games ()))))
+    (def g (if (null? m) (game-new (%get st %rnd)) (match-game m (%get st %rnd))))
     (%put! st %game g)
     (%put! st %lesson ())
     (%put! st %card #f)
@@ -186,10 +187,17 @@
 (def tui-score (fn (_ st) (%get st %score)))
 
 ; ST playing game G from here: for a position set up by hand, out of
-; the tutorial.
+; the tutorial.  A game of a match plays on in that match, at its score;
+; a money game after a match plays for money.  The games kept for a
+; .mat file start again when the match does.
 (def tui-game!
   (fn (_ st g)
     (%keep-game! st)
+    (def m (match-of-game g))
+    (unless (if (null? m) (null? (%get st %match)) #f)
+      (do (%put! st %match m)
+          (%put! st %score (if (null? m) (pair 0 0) (match-score m)))
+          (%put! st %games ())))
     (%put! st %game g)
     (%put! st %lesson ())
     (%put! st %card #f)
@@ -729,8 +737,6 @@
       ((if (str=? cmd "q") #t (str=? cmd "quit")) (%put! st %quit #t))
       ((str=? cmd "new") (%new-game! st))
       ((if (null? (%get st %match)) #f (str=? cmd "tutorial")) (%put! st %msg "The lessons are played for money, not in a match."))
-      ((if (null? (%get st %match)) #f (if (str=? cmd "xgid") (not (null? (rest words))) #f))
-        (%put! st %msg "A position is played for money, not in a match."))
       ((str=? cmd "tutorial")
         ((fn (_ n)
            (if (if (number? n) (if (int< 0 n) (not (int< lesson-count n)) #f) #f) (tui-lesson! st (int- n 1))
