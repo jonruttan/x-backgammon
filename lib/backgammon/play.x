@@ -26,7 +26,8 @@
 (import backgammon/cube cube-double? cube-take?)
 (import backgammon/game game-new game-pos game-dice game-result game-over? game-turn game-throw
   game-set-dice! game-play! game-undo! game-plays game-cube game-offered? game-to-roll? game-roll!
-  game-double! game-take! game-pass! game-past)
+  game-double! game-take! game-pass! game-past game-crawford?)
+(import backgammon/match match-make match-length match-winner match-game match-count! match-text match-won-text)
 (import backgammon/show board-text)
 (import backgammon/record xgid-text xgid-game record-save!)
 (import backgammon/lesson lesson-count lesson-title lesson-lines lesson-ask lesson-cube? lesson-game lesson-judge
@@ -56,12 +57,14 @@
 
 ; The session: a Vector of the game, the dice's source, who the people
 ; play, white, black, both or none, the games done with, oldest first,
-; and the opponent playing the other sides.
+; the opponent playing the other sides, and the match being played,
+; from backgammon/match, or () for money.
 (def %s-game 0)
 (def %s-rnd 1)
 (def %s-human 2)
 (def %s-games 3)
 (def %s-opp 4)
+(def %s-match 5)
 
 (def %get (fn (_ st i) (Vector ref i st)))
 (def %put! (fn (_ st i v) (Vector set! i v st)))
@@ -93,11 +96,16 @@
 (def %games
   (fn (_ st) ((fn (_ g) (if (null? (game-past g)) (%get st %s-games) (List append (%get st %s-games) (list g)))) (%get st %s-game))))
 
+; A new game, of the match when there is one, its score said first: a
+; match won starts again, of the same length.
 (def %new-game!
   (fn (_ io st)
-    (def g (game-new (%get st %s-rnd)))
+    (def m ((fn (_ m) (if (null? m) () (if (null? (match-winner m)) m (match-make (match-length m))))) (%get st %s-match)))
+    (%put! st %s-match m)
+    (def g (if (null? m) (game-new (%get st %s-rnd)) (match-game m (%get st %s-rnd))))
     (%keep-game! st)
     (%put! st %s-game g)
+    (unless (null? m) (%say io (Str8 append (match-text m (game-crawford? g)) ".\n")))
     (%say io (Str8 append "White rolls " (io-display-to-str (first (game-dice g)))
                ", Black rolls " (io-display-to-str (first (rest (game-dice g))))
                ": " (%name (game-turn g)) " moves first.\n"))))
@@ -124,7 +132,17 @@
       (if (int= n 1) "1 point" (Str8 append (io-display-to-str n) " points"))
       (if (int= kind 0) (Str8 append ": " (%name (int- 1 (first r))) " passed the double") ""))))
 
-(def %result-text (fn (_ r) (Str8 append (result-text r) ".\n")))
+; The game just over said, and in a match counted: the score after it,
+; and who has won once a side has.
+(def %game-over!
+  (fn (_ io st)
+    (def g (%get st %s-game))
+    (def m (%get st %s-match))
+    (%say io (Str8 append (result-text (game-result g)) ".\n"))
+    (unless (null? m)
+      (match-count! m g (game-result g) 1)
+      (%say io (Str8 append (match-text m #f) ".\n"))
+      (unless (null? (match-winner m)) (%say io (Str8 append (match-won-text m) ".\n"))))))
 
 ; The side to move's play PL made, and said.
 (def %play!
@@ -132,7 +150,7 @@
     (def g (%get st %s-game))
     (%say io (Str8 append (%name (game-turn g)) " " how " " (play-text pl) ".\n"))
     (game-play! g pl)
-    (when (game-over? g) (%say io (%result-text (game-result g))))
+    (when (game-over? g) (%game-over! io st))
     (Heap collect)))
 
 ; The two-digit dice of S, (D1 D2), or ().
@@ -164,7 +182,10 @@
       ((if (str=? line "quit") #t (str=? line "exit")) #f)
       ((str=? line "help") (do (%say io %help) #t))
       ((str=? line "board") (do (%say io (board-text (game-pos g))) #t))
-      ((str=? line "hint") (do (%say io (%hint-text (eval-ranked (game-pos g) (first d) (first (rest d))))) #t))
+      ((str=? line "hint")
+        (do (%say io (%hint-text (eval-ranked (game-pos g) (first d) (first (rest d)))))
+            (when (game-crawford? g) (%say io "  No doubling: the Crawford game.\n"))
+            #t))
       ((str=? line "moves")
         (do (List for-each (fn (_ pl) (%say io (Str8 append "  " (play-text pl) "\n"))) (game-plays g)) #t))
       ((str=? line "pips")
@@ -179,6 +200,10 @@
         (do (unless (game-undo! g (fn (_ side) (%human? st side))) (%say io "nothing of yours to take back\n")) #t))
       ((str=? line "new") (do (%new-game! io st) #t))
       ((str=? line "xgid") (do (%say io (Str8 append (xgid-text g) "\n")) #t))
+      ((if (null? (%get st %s-match)) #f (%starts? line "xgid "))
+        (do (%say io "A position is played for money, not in a match.\n") #t))
+      ((if (null? (%get st %s-match)) #f (str=? line "tutorial"))
+        (do (%say io "The lessons are played for money, not in a match.\n") #t))
       ((%starts? line "xgid ")
         ((fn (_ ng)
            (if (str? ng) (%say io (Str8 append "Not an XGID: " ng ".\n"))
@@ -203,10 +228,10 @@
 (def %take! (fn (_ io g) (game-take! g) (%say io (Str8 append (%name (int- 1 (game-turn g))) " takes: the cube is at " (io-display-to-str (game-cube g)) ".\n"))))
 
 (def %pass!
-  (fn (_ io g)
+  (fn (_ io st g)
     (%say io (Str8 append (%name (int- 1 (game-turn g))) " passes.\n"))
     (game-pass! g)
-    (%say io (%result-text (game-result g)))))
+    (%game-over! io st)))
 
 (def %double! (fn (_ io g) (%say io (Str8 append (%name (game-turn g)) " doubles to " (io-display-to-str (int* 2 (game-cube g))) ".\n")) (game-double! g)))
 
@@ -236,11 +261,11 @@
     (def cube (io-display-to-str (int* 2 (game-cube g))))
     (if (game-offered? g)
       (if (not (%human? st (int- 1 (game-turn g))))
-        (do (if (%opp-choice io st opponent-take? g) (%take! io g) (%pass! io g)) #t)
+        (do (if (%opp-choice io st opponent-take? g) (%take! io g) (%pass! io st g)) #t)
         ((fn (_ line)
            (if (null? line) #f
              (%cube-line io st (%trim line) (list "take" "t" "pass" "p" "drop")
-               (fn (_ w) (if (%one-of? w (list "take" "t")) (%take! io g) (%pass! io g)))
+               (fn (_ w) (if (%one-of? w (list "take" "t")) (%take! io g) (%pass! io st g)))
                (if (cube-take? g) "take" "pass"))))
          (%read io (Str8 append (%name (game-turn g)) " doubles to " cube ".  " (%name (int- 1 (game-turn g))) ": take or pass> "))))
       (if (not (%human? st (game-turn g)))
@@ -349,11 +374,12 @@
 (def %session (fn (_ io st) ((fn (self) (when (%step io st) (self)))) 0))
 
 ; A session on IO with the dice from RND, the people playing HUMAN and
-; the opponent OPP the other sides; START, when not "", a command run
-; first, as "tutorial" or "xgid ID".
+; the opponent OPP the other sides, a match to LENGTH points or money
+; when it is (); START, when not "", a command run first, as "tutorial"
+; or "xgid ID".
 (def play-run
-  (fn (_ io rnd human start opp)
-    (def st (Vector of () rnd human () opp))
+  (fn (_ io rnd human start opp length)
+    (def st (Vector of () rnd human () opp (if (null? length) () (match-make length))))
     (if (str=? start "") (do (%new-game! io st) (%session io st))
       (do (%put! st %s-game (game-new rnd))
           (if (%command io st start) (%session io st) 0)))))

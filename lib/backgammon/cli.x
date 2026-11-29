@@ -21,6 +21,7 @@
 (import backgammon/record xgid-game)
 (import backgammon/opponent opponent-engine opponent-name)
 (import backgammon/gnubg GNUBG-WAIT gnubg-opponent)
+(import backgammon/met MET-LENGTH)
 (import backgammon/app app-run)
 (import backgammon/window window-run)
 (import x/sys/sdl)
@@ -33,6 +34,7 @@
     "Backgammon against the engine: on the board, filling the terminal, or a\nline at a time; the legal plays of a roll, and counts of them."
     (list (Opts arg "-s" "--side" "SIDE" "The side you play: white (the default), black, both or none")
           (Opts arg "-S" "--seed" "N" "Roll the dice from seed N; the seed is printed when none is given")
+          (Opts arg "-m" "--match" "N" "Play a match to N points, not for money")
           (Opts flag "-t" "--tutorial" "Start with the lessons, as white")
           (Opts arg "-x" "--xgid" "XGID" "Start from the position XGID, as eXtreme Gammon and GNU Backgammon write it")
           (Opts arg "-g" "--gnubg" "ADDRESS" "Play GNU Backgammon, listening at HOST:PORT after `external :PORT`, not the engine")
@@ -131,16 +133,27 @@
     (def wait-given (Opts value opts "-G"))
     (def wait (if (null? wait-given) () (%to-int wait-given)))
     (def bad-wait (if (null? wait-given) #f (if (null? wait) #t (not (int< 0 wait)))))
+    ; a match is as long as the match equity table goes
+    (def match-given (Opts value opts "-m"))
+    (def match-to (if (null? match-given) () (%to-int match-given)))
+    (def bad-match
+      (match ((null? match-given) ())
+             ((if (null? match-to) #t (if (int< match-to 1) #t (int< MET-LENGTH match-to)))
+               (Str8 append "--match takes a number of points from 1 to " (io-display-to-str MET-LENGTH)))
+             ((Opts on? opts "-t") "--tutorial plays the lessons for money, not in a match")
+             ((not (null? xgid)) "--xgid plays a position for money, not in a match")
+             (#t ())))
     ; gnubg is connected to only once every option reads well
     (def opp
       (match ((null? gnubg) (opponent-engine))
-             ((if (null? side) #t (if (null? seed) #t (if bad-wait #t (not (null? bad-xgid))))) ())
+             ((if (null? side) #t (if (null? seed) #t (if bad-wait #t (if (null? bad-match) (not (null? bad-xgid)) #t)))) ())
              (#t (gnubg-opponent gnubg (if (null? wait) GNUBG-WAIT (int* wait 1000))))))
     (match
       ((null? side) (do (%say 2 "x-backgammon: --side takes white, black, both or none\n") 2))
       ((null? seed) (do (%say 2 "x-backgammon: --seed takes a number\n") 2))
       ((not (null? bad-xgid)) (do (%say 2 (Str8 append "x-backgammon: --xgid: " bad-xgid "\n")) 2))
       (bad-wait (do (%say 2 "x-backgammon: --gnubg-wait takes a number of seconds, 1 or more\n") 2))
+      ((not (null? bad-match)) (do (%say 2 (Str8 append "x-backgammon: " bad-match "\n")) 2))
       ((str? opp) (do (%say 2 (Str8 append "x-backgammon: --gnubg: " opp "\n")) 2))
       (#t
         (do (when (null? given) (%say 2 (Str8 append "x-backgammon: seed " (io-display-to-str seed) "\n")))
@@ -149,10 +162,10 @@
             ; stream holds fd 0; it is taken back, as x-chess and x-grep do
             (guard (e ()) (do (Sys dup2 3 0) (Sys close 3)))
             ((fn (_ tty rnd)
-               (match ((Opts on? opts "-w") (%window-play Sdl opts rnd side start opp))
-                      ((Opts on? opts "-W") (%window-play Web opts rnd side start opp))
-                      ((if tty (not (Opts on? opts "-L")) #f) (app-run rnd side start opp))
-                      (#t (play-run (%io tty) rnd side start opp))))
+               (match ((Opts on? opts "-w") (%window-play Sdl opts rnd side start opp match-to))
+                      ((Opts on? opts "-W") (%window-play Web opts rnd side start opp match-to))
+                      ((if tty (not (Opts on? opts "-L")) #f) (app-run rnd side start opp match-to))
+                      (#t (play-run (%io tty) rnd side start opp match-to))))
              (if (Term tty? 0) (Sys isatty 1) #f) (Random sw seed)))))))
 
 (def %web-ports (list 8080 8081 8082 8083 8084 8085 8086 8087 8088 8089 0))
@@ -161,14 +174,14 @@
 ; prints its address, the command START run first, the opponent OPP: the
 ; exit status.
 (def %window-play
-  (fn (_ front opts rnd side start opp)
+  (fn (_ front opts rnd side start opp match-to)
     (when (eq? front Web) (Web listen! (Opts value opts "-l" "127.0.0.1") %web-ports))
     (if (if (eq? front Sdl) (not (Sdl available?)) #f)
       (do (%say 2 "x-backgammon: no SDL3 to open a window with; --web plays in a browser tab\n") 1)
       ((fn (_ failed)
          (if (null? failed) 0
            (do (%say 2 (Str8 append "x-backgammon: " (if (Err err? failed) (failed msg) (io-display-to-str failed)) "\n")) 1)))
-       (window-run front rnd side start opp)))))
+       (window-run front rnd side start opp match-to)))))
 
 ; ARGS, the command line after the launcher's options: the exit status.
 (def backgammon-main
