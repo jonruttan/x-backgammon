@@ -105,9 +105,9 @@ is shown on the board, in a window and a line at a time, as "White 2,
 Black 1, to 5".  Each game is worth what it would be for money, and the
 score counts the points won, past N when the last game takes a side
 there.  `new` plays the next game; once a side has won, the match is
-over, and `new` starts another of the same length.  The lessons and a
-position from an XGID are played for money, so `--tutorial` and
-`--xgid` are not taken with `--match`.
+over, and `new` starts another of the same length.  The lessons are
+played for money, so `--tutorial` is not taken with `--match`; an XGID
+gives its own match (below), so neither is `--xgid`.
 
 The game after a side first comes within a point of N, the other side
 not, is the Crawford game: neither side may double in it, the score
@@ -152,15 +152,20 @@ A position is written as an XGID, the form eXtreme Gammon and GNU
 Backgammon read: `xgid` shows the one on the board, `xgid ID` plays on
 from one, and `--xgid ID` starts there.  White is the player at the
 bottom.  The cube, its owner, the side to move and a double waiting
-are read and written; only money positions are played, so the match
-length must be 0.
+are read and written, and so is the match: its length, 0 for money,
+white's score then black's, and whether it is the Crawford game, as
+GNU Backgammon reads them.  A position from a match plays on in that
+match, at its score, and a money position plays for money.
 
-`save FILE` writes the session's games as a .mat file, a money
-session's games laid out as GNU Backgammon exports them, for it or
-another program to replay and analyse: each game numbered, the points
-before it, the rolls and plays a pair of turns a line, white's on the
-left, and the cube's doubles, takes and drops.  Only games played from
-the start are written; a lesson or a position set by hand is not.
+`save FILE` writes the session's games as a .mat file, laid out as GNU
+Backgammon exports them, for it or another program to replay and
+analyse: the match's length, 0 for money, each game numbered, the
+points before it, the rolls and plays a pair of turns a line, white's
+on the left, and the cube's doubles, takes and drops.  As in GNU
+Backgammon's export, the Crawford game is not marked.  A match's file
+holds the games of the match being played; a new match starts it
+again.  Only games played from the start are written; a lesson or a
+position set by hand is not.
 
 ## On the board
 

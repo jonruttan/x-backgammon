@@ -19,12 +19,25 @@
 ; and the highest cube as a power of two.  White is the player at the
 ; bottom, X in GNU Backgammon's terms.
 ;
+; In a match the scores are white's then black's, and the rules field
+; is 1 in the Crawford game and 0 in any other; a game with a side a
+; point from the length that is not the Crawford game comes after it.
+; That is how GNU Backgammon reads them: set.c's SetXGID (1.08.002,
+; gnubg/dev on GitHub) takes the fields from the end, the first score
+; as anScore[1], player 1, X, and sets fCrawford from the rules field
+; and fPostCrawford = !fCrawford && a side at nMatchTo - 1.  It refuses
+; a score at or past the length.
+;
 ; A .mat file is a session's games as Jellyfish wrote them and GNU
 ; Backgammon reads and writes them, laid out column for column as GNU
 ; Backgammon's export lays them: " 0 point match" for money, each game
 ; numbered, the players and their points, then a line a pair of turns,
 ; white's on the left, each a roll and its moves ("31: 8/5 6/5 ", the
 ; bar 25 and off 0) or the cube's "Doubles => 2", "Takes" or "Drops".
+; A match's file opens " 5 point match", and each game's line gives the
+; score before it.  GNU Backgammon's export (export.c's ExportMatchMat
+; and ExportGameJF) marks neither the Crawford game nor the game that
+; wins the match, so neither is marked here.
 
 (module backgammon/record)
 
@@ -33,7 +46,9 @@
 (import x/core/doors int+ int- int* int/ int% int< int= io-display-to-str str-byte-len str-byte-ref str-byte-sub)
 (import backgammon/board WHITE BLACK CHECKERS BAR pos-make pos-start pos-turn pos-me pos-opp pos-key)
 (import backgammon/game CUBE-MAX game-at game-pos game-dice game-past game-result game-over? game-turn game-cube
-  game-owner game-offered? game-may-double? game-throw game-set-dice! game-set-cube!)
+  game-owner game-offered? game-may-double? game-throw game-set-dice! game-set-cube! game-match game-crawford?
+  game-set-match!)
+(import backgammon/met MET-LENGTH)
 
 (def %num (fn (_ n) (io-display-to-str n)))
 (def %2nd (fn (_ l) (first (rest l))))
@@ -79,7 +94,9 @@
             (if (null? (game-owner g)) "0" (%side-sign (game-owner g)))
             (%side-sign (game-turn g))
             (match ((game-offered? g) "D") ((null? d) "00") (#t (Str8 append (%num (first d)) (%num (%2nd d)))))
-            "0" "0" "0" "0" (%num (%log2 CUBE-MAX))))))
+            ((fn (_ m) (if (null? m) "0:0:0:0" (Str8 join ":" (List map %num (list (List ref 1 m) (List ref 2 m) (if (game-crawford? g) 1 0) (first m))))))
+             (game-match g))
+            (%num (%log2 CUBE-MAX))))))
 
 ; S as a whole number, an optional "-" first: the number, or ().
 (def %int
@@ -152,6 +169,13 @@
         (def turn (%int (at 3)))
         (def dice (%dice (at 4)))
         (def match-length (%int (at 8)))
+        (def white-score (%int (at 5)))
+        (def black-score (%int (at 6)))
+        (def rules (%int (at 7)))
+        (def in-match (if (number? match-length) (int< 0 match-length) #f))
+        (def score-bad?
+          (fn (_ s) (if (null? s) #t (if (int< s 0) #t (not (int< s match-length))))))
+        (def one-away? (fn (_ s) (int= s (int- match-length 1))))
         (def sides (if (int= (str-byte-len (at 0)) 26) (%read-position (at 0)) "the position has 26 characters"))
         (match
           ((str? sides) sides)
@@ -159,7 +183,14 @@
           ((if (null? owner) #t (if (int< owner -1) #t (int< 1 owner))) "the cube's owner is 1, -1 or 0")
           ((if (null? turn) #t (if (int= turn 1) #f (not (int= turn -1)))) "the side to move is 1 or -1")
           ((eq? dice (lit bad)) "the dice are 00, D or a roll such as 31")
-          ((if (null? match-length) #t (not (int= match-length 0))) "only money games are played: the match length is 0")
+          ((if (null? match-length) #t (if (int< match-length 0) #t (int< MET-LENGTH match-length)))
+            (Str8 append "the match length is 0 for money, or 1 to " (%num MET-LENGTH) " points"))
+          ((if in-match (if (score-bad? white-score) #t (score-bad? black-score)) #f) "a score is a number of points below the match length")
+          ((if in-match (if (null? rules) #t (if (int= rules 0) #f (not (int= rules 1)))) #f) "in a match the rules are 1 for the Crawford game, else 0")
+          ((if in-match (if (int= rules 1) (if (one-away? white-score) (one-away? black-score) (not (one-away? black-score))) #f) #f)
+            "the Crawford game has one side alone a point from the match")
+          ((if in-match (if (int= rules 1) (if (int= cube 0) (not (int= owner 0)) #t) #f) #f)
+            "the cube stays in the middle at 1 in the Crawford game")
           ((if (int< CHECKERS (%sum (first sides))) #t (int< CHECKERS (%sum (%2nd sides)))) "a side has more than 15 checkers")
           ((if (int= 0 (%sum (first sides))) #t (int= 0 (%sum (%2nd sides)))) "a side has borne off every checker: the game is over")
           (#t
@@ -169,7 +200,14 @@
               (def theirs (if (int= side WHITE) (%2nd sides) (first sides)))
               (def g (game-at (pos-make side (%men mine) (%men theirs)) (if (pair? dice) dice ()) rnd))
               (game-set-cube! g (%pow2 cube) (match ((int= owner 0) ()) ((int= owner 1) WHITE) (#t BLACK)) (eq? dice (lit doubled)))
+              (when in-match
+                (game-set-match! g
+                  (list match-length white-score black-score
+                        (match ((int= rules 1) (lit crawford))
+                               ((if (one-away? white-score) #t (one-away? black-score)) (lit post))
+                               (#t (lit pre))))))
               (match
+                ((if (eq? dice (lit doubled)) (game-crawford? g) #f) "no double is offered in the Crawford game")
                 ((if (eq? dice (lit doubled)) (not (game-may-double? g side)) #f) "the side to move may not double: the cube is the other side's")
                 ((if (null? dice) (not (game-may-double? g side)) #f) ((fn (_ d) (game-set-dice! g (first d) (%2nd d))) (game-throw g)))
                 (#t g))))))))))
@@ -261,21 +299,24 @@
       (rest out)
       (if (game-over? g) "" (if (int= 1 (int% (first out) 2)) "\n\n" "\n")))))
 
-; The games GAMES, oldest first, as a money session's .mat file; games
-; not played from the start are left out.
+; The games GAMES, oldest first, as a .mat file: a match's, its length
+; and each game's score from the games, or a money session's, the
+; points counted from 0.  Games not played from the start are left out.
 (def mat-text
   (fn (_ games)
+    (def kept (List filter %from-start? games))
+    (def m (if (null? kept) () (game-match (first kept))))
     (List ref 2
       (List fold
         (fn (_ acc g)
-          (def score (first acc))
+          (def score ((fn (_ gm) (if (null? gm) (first acc) (pair (List ref 1 gm) (List ref 2 gm)))) (game-match g)))
           (def n (%2nd acc))
           (def r (game-result g))
           (list (if (null? r) score
                   (if (int= (first r) WHITE) (pair (int+ (first score) (%2nd r)) (rest score)) (pair (first score) (int+ (rest score) (%2nd r)))))
                 (int+ n 1)
                 (Str8 append (List ref 2 acc) (%game-text g n score))))
-        (list (pair 0 0) 1 " 0 point match\n\n") (List filter %from-start? games)))))
+        (list (pair 0 0) 1 (Str8 append " " (%num (if (null? m) 0 (first m))) " point match\n\n")) kept))))
 
 ; GAMES written to PATH as a .mat file: what to say of it.
 (def record-save!

@@ -49,6 +49,13 @@
            ((if (one WHITE) (not (one BLACK)) (one BLACK)) (lit crawford))
            (#t (lit pre)))))
 
+; The match game G is a game of, as its score stood when G began: for a
+; game read from a position, the match it continues.  () for money.
+(def match-of-game
+  (fn (_ g)
+    ((fn (_ m) (if (null? m) () (Vector of (first m) (pair (List ref 1 m) (List ref 2 m)) (eq? (List ref 3 m) (lit post)))))
+     (game-match g))))
+
 ; The next game of M, its dice from RND.
 (def match-game
   (fn (_ m rnd)
@@ -126,5 +133,5 @@
     (take-point (match-chance g t d c) (match-chance g t d (int* 2 c)) (match-chance g t t (int* 2 c)))))
 
 (provide backgammon/match
-  match-make match-length match-score match-winner match-game match-count! match-text match-won-text
+  match-make match-of-game match-length match-score match-winner match-game match-count! match-text match-won-text
   match-chance take-point MONEY-TAKE-POINT match-take-point)
