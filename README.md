@@ -107,7 +107,8 @@ score counts the points won, past N when the last game takes a side
 there.  `new` plays the next game; once a side has won, the match is
 over, and `new` starts another of the same length.  The lessons are
 played for money, so `--tutorial` is not taken with `--match`; an XGID
-gives its own match (below), so neither is `--xgid`.
+gives its own match (below), so neither is `--xgid`.  With `--gnubg`,
+GNU Backgammon plays the match at its score (below).
 
 The game after a side first comes within a point of N, the other side
 not, is the Crawford game: neither side may double in it, the score
@@ -283,6 +284,14 @@ player, and the address is `HOST:PORT`, `:PORT` or `PORT` (the host
 board line, and it answers its play, whether to double, or whether to
 take; how strongly it plays is its own setting.  Hints, the coach and
 the lessons are still the engine's.
+
+In a match the board line carries the length, both scores and whether
+the Crawford game is past, so gnubg plays and handles the cube at the
+score, with its own match equity table, and knows the Crawford game
+from the score.  Asked live, gnubg 1.08.003 doubled in a race for
+money, and did not when its side was a point from the match after the
+Crawford game, or in the Crawford game; doubled in a hopeless position,
+it dropped for money and took when a drop would lose the match.
 
 When nothing answers at the address, or what answers is not gnubg,
 `play` stops with a message.  gnubg is waited for an answer the

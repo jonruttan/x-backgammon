@@ -28,6 +28,38 @@ answers as it does.
     ("board:You:gnubg:0:0:0:-1:0:-2:2:0:4:3:3:0:0:0:-1:0:2:0:0:0:-2:-2:-3:-2:0:0:-2:0:1:1:3:1:0:0:2:0:1:0:1:-1:0:25:0:0:1:1:2:0:0:0" "board:You:gnubg:0:0:0:0:-1:2:0:-1:2:3:2:0:0:0:0:0:0:0:0:0:-2:-2:-3:-2:1:0:0:1:0:1:0:0:0:0:4:1:0:1:1:-1:0:25:4:4:0:0:2:0:0:0")
 
 
+### a match: its length, the scores, and post-Crawford
+
+The scores are the other side's and then the deciding side's: the side
+to move's, or the taker's when a double is offered, as gnubg judges for
+the second.  The Crawford game sends the cube in the middle and no
+post-Crawford, and gnubg takes it as the Crawford game from the score; a
+game after it sends post-Crawford 1.
+
+```backgammon
+(def gb-m (fn (_ p m) (game-set-match! (game-at p () (Random sw 1)) m)))
+(write (list (gnubg-board (gb-m (pos-start) '(5 1 3 pre)))
+             (gnubg-board (gb-m (pos-start) '(5 4 2 crawford)))
+             (gnubg-board (gb-m (pos-start) '(5 4 2 post)))
+             (gnubg-board (gb-m (pos-swap (pos-start)) '(5 4 2 post)))
+             (gnubg-board (game-set-cube! (gb-m (pos-start) '(5 4 0 post)) 1 () #t))))
+```
+---
+    ("board:You:gnubg:5:3:1:0:-2:0:0:0:0:5:0:3:0:0:0:-5:5:0:0:0:-3:0:-5:0:0:0:0:2:0:1:0:0:0:0:1:1:1:0:1:-1:0:25:0:0:0:0:2:0:0:0" "board:You:gnubg:5:2:4:0:-2:0:0:0:0:5:0:3:0:0:0:-5:5:0:0:0:-3:0:-5:0:0:0:0:2:0:1:0:0:0:0:1:1:1:0:1:-1:0:25:0:0:0:0:2:0:0:0" "board:You:gnubg:5:2:4:0:-2:0:0:0:0:5:0:3:0:0:0:-5:5:0:0:0:-3:0:-5:0:0:0:0:2:0:1:0:0:0:0:1:1:1:0:1:-1:0:25:0:0:0:0:2:0:1:0" "board:You:gnubg:5:4:2:0:-2:0:0:0:0:5:0:3:0:0:0:-5:5:0:0:0:-3:0:-5:0:0:0:0:2:0:1:0:0:0:0:1:1:1:0:1:-1:0:25:0:0:0:0:2:0:1:0" "board:You:gnubg:5:4:0:0:-2:0:0:0:0:5:0:3:0:0:0:-5:5:0:0:0:-3:0:-5:0:0:0:0:2:0:1:0:0:0:0:1:1:1:1:1:-1:0:25:0:0:0:0:2:0:1:0")
+
+
+### the cube at its most still says who holds it
+
+Both may-double flags 0 is gnubg's sign of a double offered.
+
+```backgammon
+(def gb-64 (fn (_ owner) (gnubg-board (game-set-cube! (game-at (pos-start) () (Random sw 1)) 64 owner #f))))
+(write (list (gb-64 WHITE) (gb-64 BLACK)))
+```
+---
+    ("board:You:gnubg:0:0:0:0:-2:0:0:0:0:5:0:3:0:0:0:-5:5:0:0:0:-3:0:-5:0:0:0:0:2:0:1:0:0:0:0:64:1:0:0:1:-1:0:25:0:0:0:0:2:0:0:0" "board:You:gnubg:0:0:0:0:-2:0:0:0:0:5:0:3:0:0:0:-5:5:0:0:0:-3:0:-5:0:0:0:0:2:0:1:0:0:0:0:64:0:1:0:1:-1:0:25:0:0:0:0:2:0:0:0")
+
+
 ## gnubg's plays read
 
 ### the bar is 25, off is 0, and a hit keeps its mark

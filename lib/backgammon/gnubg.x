@@ -17,11 +17,29 @@
 ;
 ; The board line is the side to move's: "board:You:gnubg:" and then match
 ; length, the scores, 26 places, the turn, both sides' dice, the cube, who
-; may double, whether a double is offered, colour, direction, home, bar,
+; holds it, whether a double is offered, colour, direction, home, bar,
 ; the checkers off and on the bar of each side, and four flags.  Places 1
 ; to 24 are the side to move's points, its checkers counted up and the
-; other side's down; place 25 is its bar and place 0 the other's.  A game
-; is a money game, of match length 0.
+; other side's down; place 25 is its bar and place 0 the other's.  A
+; money game is of match length 0.
+;
+; In a match the scores, as the game began, are the other side's and then
+; the deciding side's: the side to move's for a play or a double, the
+; taker's for a double offered.  ExtFIBSBoard (external.c) judges for
+; player 1 with the first score as player 0's, and ProcessFIBSBoardInfo
+; swaps the scores when a double is offered; gnubg 1.08.003 answered so
+; when asked live.  The last two flags are post-Crawford and non-Crawford,
+; read in that order into FIBSBoardInfo (gnubg 1.08.002, external.h);
+; ProcessFIBSBoardInfo (drawboard.c) takes a game with a side a point
+; away and neither flag set as the Crawford game.  So the Crawford game
+; sends both 0, a game after it sends post-Crawford 1, and the
+; non-Crawford flag, for matches played without the rule, stays 0.
+;
+; The two may-double flags say who holds the cube, 1 for a side when it
+; is in the middle or that side's, as FIBSBoard (drawboard.c) writes them.
+; Both 0 is read as a double offered, so neither the Crawford game nor a
+; cube at its most sends both 0; gnubg knows from the score that the
+; Crawford game has no double.
 ;
 ; When gnubg cannot be reached, gives no answer in the wait, or answers
 ; what is not a choice of the position, the engine makes that choice, and
@@ -33,8 +51,8 @@
 (import x/sys/socket)
 (import x/sys/posix)
 (import x/core/doors int+ int- int* int/ int< int= io-display-to-str str-byte-len str-byte-ref str-byte-sub)
-(import backgammon/board BAR pos-me pos-opp pos-me-off pos-opp-off play-find)
-(import backgammon/game game-pos game-dice game-cube game-turn game-offered? game-may-double?)
+(import backgammon/board WHITE BAR pos-me pos-opp pos-me-off pos-opp-off play-find)
+(import backgammon/game game-pos game-dice game-cube game-turn game-offered? game-owner game-match)
 (import backgammon/opponent opponent-make opponent-engine opponent-play opponent-double? opponent-take?)
 
 (def %n io-display-to-str)
@@ -52,15 +70,19 @@
     (def p (game-pos g))
     (def d (if (null? (game-dice g)) (list 0 0) (game-dice g)))
     (def me (game-turn g))
+    (def m (game-match g))
+    (def score (fn (_ side) (if (null? m) 0 (List ref (if (int= side WHITE) 1 2) m))))
+    (def decides (if (game-offered? g) (int- 1 me) me))
+    (def holds?(fn (_ side) ((fn (_ o) (if (null? o) #t (int= o side))) (game-owner g))))
     (Str8 append "board:You:gnubg:"
       (Str8 join ":"
         (List append
-          (list "0" "0" "0")
+          (list (%n (if (null? m) 0 (first m))) (%n (score (int- 1 decides))) (%n (score decides)))
           (List map %n (%places p))
           (list "1" (%n (first d)) (%n (first (rest d))) "0" "0" (%n (game-cube g))
-                (%flag (game-may-double? g me)) (%flag (game-may-double? g (int- 1 me))) (%flag (game-offered? g))
+                (%flag (holds? me)) (%flag (holds? (int- 1 me))) (%flag (game-offered? g))
                 "1" "-1" "0" "25" (%n (pos-me-off p)) (%n (pos-opp-off p)) (%n (pos-me p BAR)) (%n (pos-opp p BAR))
-                "2" "0" "0" "0"))))))
+                "2" "0" (%flag (if (null? m) #f (eq? (List ref 3 m) (lit post)))) "0"))))))
 
 ; A place as gnubg writes it, "25", "0", "13" or "20*", as the bundle
 ; reads it: "bar", "off", "13", "20*".
