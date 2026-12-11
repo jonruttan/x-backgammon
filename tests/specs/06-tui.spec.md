@@ -180,6 +180,16 @@ row's edge is row 12, the top's row 2.
 ---
     "that is not a legal play of the roll: 24/18"
 
+### Backspace takes back a whole character, an accented one included
+
+```backgammon
+(def st (spec-tui 'white 3 1))
+(spec-keys! st '("2" "4" "é" backspace "/" "1" "8" enter))
+(write (tui-message st))
+```
+---
+    "that is not a legal play of the roll: 24/18"
+
 ### h gives the engine's best plays
 
 ```backgammon

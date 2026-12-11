@@ -32,6 +32,7 @@
 (import x/sys/gc)
 (import x/tui/screen)
 (import x/tui/style)
+(import x/repl/edit)
 (import x/core/doors int+ int- int* int/ int% int< int= io-display-to-str str-byte-len str-byte-ref str-byte-sub)
 (import backgammon/board WHITE BLACK BAR pos-me pos-opp pos-turn pos-me-off pos-opp-off pos-me-pips pos-opp-pips
   step-die play-text play-find play-after play-next play-done)
@@ -704,7 +705,8 @@
            ((int< 6 n) (pair #f (int- 12 n)))
            (#t (pair #f (int- 13 n))))))
 
-(def %erase (fn (_ s) (if (int= (str-byte-len s) 0) s (str-byte-sub s 0 (int- (str-byte-len s) 1)))))
+; S less its last character, a whole UTF-8 sequence.
+(def %erase (fn (_ s) (str-byte-sub s 0 (Edit prev-start s (str-byte-len s)))))
 
 (def %command-key!
   (fn (_ st key)
