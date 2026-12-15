@@ -12,7 +12,6 @@
 (import x/sys/opts)
 (import x/sys/file)
 (import x/repl/term)
-(import x/repl/line)
 (import x/num/random)
 (import x/core/doors int< int- int+ int* int/ int= str-make str-byte-len str-byte-ref str-byte-sub io-display-to-str)
 (import backgammon/board pos-start plays play-text perft)
@@ -110,8 +109,11 @@
         (if (= (str-byte-len s) 0) () (do (Vector set! 0 "" %in) (%strip-cr s))))
       (#t (do (%fill!) (self))))))
 
+; x/repl/line is imported here, not at load: its Line and editor/line's,
+; which the board uses, cannot both be loaded.
 (def %tty-line
   (fn (_ prompt)
+    (import x/repl/line)
     (def r (Line read prompt))
     (match ((str? r) r) ((eq? r (lit eof)) ()) (#t ""))))
 

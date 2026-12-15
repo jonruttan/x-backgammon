@@ -32,7 +32,9 @@
 (import x/sys/gc)
 (import x/tui/screen)
 (import x/tui/style)
-(import x/repl/edit)
+(import tui/tile Tile)
+(import tui/bar Bar)
+(import tui/dialog Dialog)
 (import x/core/doors int+ int- int* int/ int% int< int= io-display-to-str str-byte-len str-byte-ref str-byte-sub)
 (import backgammon/board WHITE BLACK BAR pos-me pos-opp pos-turn pos-me-off pos-opp-off pos-me-pips pos-opp-pips
   step-die play-text play-find play-after play-next play-done)
@@ -57,16 +59,17 @@
 ; black, both or none; the side drawn at the bottom; the cursor, (TOP .
 ; SLOT); the checker picked, a mover's index or (); the steps made of the
 ; play so far; where the checker picked can go, a list of (TO . STEPS);
-; the message; the play being typed; the command being typed, or (); the
-; keys shown; quit; what was last played; the layout last drawn, (WIDTH
-; X0); the games won, (WHITE . BLACK); the result counted in them; and
-; what has happened since it was last asked, for a window to show: see
-; tui-events!; the coach's word, whether it is on, and the hint shown;
+; the message; the play being typed and the command being typed, each an
+; editor/line Line or (); the keys shown; quit; what was last played;
+; the layout last drawn, (WIDTH X0); the games won, (WHITE . BLACK); the
+; result counted in them; and what has happened since it was last asked,
+; for a window to show: see tui-events!; the coach's word, whether it is on, and the hint shown;
 ; and in the tutorial the lesson's index, else (), whether its card is
 ; shown, and whether it has been answered right; the session's games
 ; done with, oldest first, for a .mat file; the opponent playing the
 ; sides the people do not; and the match being played, from
-; backgammon/match, or () for money.
+; backgammon/match, or () for money; and the plays and the commands
+; typed before, newest first, for Up and Down on their lines.
 
 (def %game 0)
 (def %rnd 1)
@@ -95,6 +98,8 @@
 (def %games 24)
 (def %opp 25)
 (def %match 26)
+(def %plays 27)
+(def %commands 28)
 
 (def %get (fn (_ st i) (Vector ref i st)))
 (def %put! (fn (_ st i v) (Vector set! i v st)))
@@ -151,13 +156,12 @@
 ; HUMAN: white, black, both or none; the opponent OPP the other sides.
 (def tui-make
   (fn (_ rnd human opp)
-    (def st (Vector make 27 ()))
+    (def st (Vector make 29 ()))
     (%put! st %opp opp)
     (%put! st %rnd rnd)
     (%put! st %human human)
     (%put! st %view (if (eq? human (lit black)) BLACK WHITE))
     (%put! st %cursor (pair #f 7))
-    (%put! st %input "")
     (%put! st %help #f)
     (%put! st %quit #f)
     (%put! st %score (pair 0 0))
@@ -258,11 +262,13 @@
 (def %asking? (fn (_ st) (if (%lesson? st) (not (%get st %learned)) #f)))
 
 ; The card of lesson I: its title, what it says, what it asks, and the keys.
-(def %card-lines
+(def %card-body
   (fn (_ i)
-    (List append (list (lesson-title i) "") (lesson-lines i)
+    (List append (lesson-lines i)
       (list "" (lesson-ask i) "" "h  the best plays   n  the next lesson"
             "?  this card again  Any key closes it."))))
+
+(def %card-lines (fn (_ i) (List append (list (lesson-title i) "") (%card-body i))))
 
 ; --- plays ------------------------------------------------------------------------
 
@@ -633,7 +639,7 @@
 (def %typed!
   (fn (_ st text)
     (def g (%get st %game))
-    (%put! st %input "")
+    (%put! st %input ())
     (match
       ((game-over? g) (%put! st %msg "The game is over: n starts the next one."))
       ((not (null? (%cube-side st))) (%cube-first! st))
@@ -705,28 +711,32 @@
            ((int< 6 n) (pair #f (int- 12 n)))
            (#t (pair #f (int- 13 n))))))
 
-; S less its last character, a whole UTF-8 sequence.
-(def %erase (fn (_ s) (str-byte-sub s 0 (Edit prev-start s (str-byte-len s)))))
+; KEY to the line in slot I, its history in slot HIST: on Enter the line
+; is left, remembered, and its text answered; else () while it is still
+; typed, and the line left on Escape or on Backspace when it is empty.
+(def %line-key!
+  (fn (_ st i hist key)
+    (def line (%get st i))
+    ((fn (_ r)
+       (match ((eq? r (lit enter))
+                (do (%put! st i ()) (line remember!) (%put! st hist (line history)) (line line)))
+              ((eq? r (lit cancel)) (do (%put! st i ()) ()))
+              (#t ())))
+     (line key! key))))
+
+; A new line in slot I holding TEXT, walking the history in slot HIST.
+; editor/line is imported here, not at load: its Line and x/repl/line's,
+; which the text mode reads with, cannot both be loaded.
+(def %line-start!
+  (fn (_ st i hist kind text)
+    (import editor/line Line)
+    (%put! st i (Line make kind text (%get st hist)))))
 
 (def %command-key!
-  (fn (_ st key)
-    (def text (%get st %command))
-    (match
-      ((eq? key (lit enter)) (do (%put! st %command ()) (%run-command! st text)))
-      ((eq? key (lit escape)) (%put! st %command ()))
-      ((eq? key (lit backspace)) (%put! st %command (if (str=? text "") () (%erase text))))
-      ((str? key) (%put! st %command (Str8 append text key)))
-      (#t ()))))
+  (fn (_ st key) ((fn (_ text) (unless (null? text) (%run-command! st text))) (%line-key! st %command %commands key))))
 
 (def %input-key!
-  (fn (_ st key)
-    (def text (%get st %input))
-    (match
-      ((eq? key (lit enter)) (%typed! st text))
-      ((eq? key (lit escape)) (%put! st %input ""))
-      ((eq? key (lit backspace)) (%put! st %input (%erase text)))
-      ((str? key) (%put! st %input (Str8 append text key)))
-      (#t ()))))
+  (fn (_ st key) ((fn (_ text) (unless (null? text) (%typed! st text))) (%line-key! st %input %plays key))))
 
 (def %words (fn (_ line) (List reject (fn (_ w) (str=? w "")) (Str8 split " " line))))
 
@@ -813,9 +823,9 @@
       ((%get st %card) (%put! st %card #f))
       ((if (pair? key) (eq? (first key) (lit mouse)) #f) (%mouse! st key))
       ((if (pair? key) (eq? (first key) (lit place)) #f) (%place-key! st (%2nd key)))
-      ((not (str=? (%get st %input) "")) (%input-key! st key))
+      ((not (null? (%get st %input))) (%input-key! st key))
       ((if (pair? key) (eq? (first key) (lit choice)) #f) (%choice! st (%2nd key)))
-      ((%digit? key) (%put! st %input key))
+      ((%digit? key) (%line-start! st %input %plays (lit play) key))
       ((if (if (eq? key (lit enter)) #t (%is? key " ")) (%roll-waits? st) #f) (%cube-key! st "r"))
       ((if (%is? key "r") #t (if (%is? key "d") #t (if (%is? key "t") #t (%is? key "p")))) (%cube-key! st key))
       ((if (eq? key (lit enter)) #t (%is? key " "))
@@ -833,7 +843,7 @@
       ((%is? key "c") (%coach-toggle! st))
       ((%is? key "n") (if (%lesson? st) (%next-lesson! st) (%new-game! st)))
       ((%is? key "v") (%put! st %view (int- 1 (%get st %view))))
-      ((%is? key ":") (%put! st %command ""))
+      ((%is? key ":") (%line-start! st %command %commands (lit command) ""))
       (#t ()))))
 
 ; --- drawing ----------------------------------------------------------------------
@@ -1055,23 +1065,55 @@
     (Str8 append (%name side) (if (%human? st side) " (you)" " (engine)") "  "
       (%num (if mine (pos-me-pips p) (pos-opp-pips p))) " pips")))
 
+(def %bold (Style make (list (lit bold)) () ()))
+(def %dim (Style make (list (lit dim)) () ()))
+(def %cursor-style (Style make (list (lit reverse)) () ()))
+
+; A side in the status row as runs: the mark of the side to move, its
+; checker, its name and pips.
+(def %side-runs
+  (fn (_ st p side to-move)
+    (def moving (eq? side to-move))
+    (list (list (if moving "▶ " "  ") %bold)
+          (list "●" (Style make (list (lit bold)) (%side-fg side) %felt))
+          (list (Str8 append " " (%side-text st p side)) (if moving %bold 0)))))
+
 (def %status!
   (fn (_ st screen rows x)
     (def g (%get st %game))
     (def p (%shown st))
+    (def cols (int- (Screen cols screen) x))
     (def to-move (if (game-over? g) () (game-turn g)))
-    (def side!
-      (fn (_ side x)
-        (Screen put screen 16 x (if (eq? side to-move) "▶ " "  ") (Style make (list (lit bold)) () ()))
-        (Screen put screen 16 (int+ x 2) "●" (Style make (list (lit bold)) (%side-fg side) %felt))
-        (Screen put screen 16 (int+ x 4) (%side-text st p side) (Style make (if (eq? side to-move) (list (lit bold)) ()) () ()))))
-    (def end (side! BLACK (int+ 3 (side! WHITE x))))
-    (Screen put screen 16 (int+ end 2) (Str8 append (%points-text st) "  " (%cube-text st))
-      (Style make (list (lit dim)) () ()))
+    (Tile draw (Bar line cols (List append (%side-runs st p WHITE to-move) (list (list "   " 0)) (%side-runs st p BLACK to-move))
+                 () (Str8 append (%points-text st) "  " (%cube-text st)) %dim)
+      screen 16 x)
     (Screen put screen 17 x (%get st %last) 0)
-    (Screen put screen 18 x (%note st) (Style make (list (lit bold)) () ()))
-    (Screen put screen (int- rows 1) x (%line-text st)
-      (Style make (if (if (null? (%get st %command)) (if (str=? (%get st %input) "") (null? (%choices st)) #f) #f) (list (lit dim)) ()) () ()))))
+    (Screen put screen 18 x (%note st) %bold)
+    (%bottom! st screen (int- rows 1) x cols)))
+
+; The bottom row: the command or the play being typed, or a bar.
+(def %bottom!
+  (fn (_ st screen row x cols)
+    (def command (%get st %command))
+    (def input (%get st %input))
+    (match
+      ((not (null? command)) (command draw! screen row x cols ":" 0 () %cursor-style))
+      ((not (null? input))
+        ((fn (_ tail)
+           (input draw! screen row x (int- cols (Str8 length tail)) "Play: " 0 () %cursor-style)
+           (Tile draw (Bar line (Str8 length tail) () () tail %dim) screen row (int- (int+ x cols) (Str8 length tail))))
+         "   Enter plays it, Esc clears"))
+      (#t (Tile draw (%bottom-bar st cols) screen row x)))))
+
+; The bottom row when nothing is typed: the steps made, the cube's
+; choices, the lesson, or the keys.
+(def %bottom-bar
+  (fn (_ st cols)
+    (match ((not (null? (%get st %done)))
+             (Bar line cols (Str8 append "Made: " (Str8 join " " (List map %step-text (%get st %done)))) () "⌫ takes a step back" 0))
+           ((not (null? (%choices st))) (Bar line cols (%cube-prompt st) () () 0))
+           ((%lesson? st) (Bar line cols (lesson-title (%get st %lesson)) () "h hint · n next · ? the lesson · :new leaves" %dim))
+           (#t (Bar keys cols %keys %bold %dim)))))
 
 ; #t while the Crawford game is being played.
 (def %crawford-on? (fn (_ st) ((fn (_ g) (if (game-over? g) #f (game-crawford? g))) (%get st %game))))
@@ -1089,12 +1131,18 @@
     ((fn (_ c) (Str8 append "cube " (%num (first c)) (if (null? (rest c)) "" (Str8 append " " (%name (rest c))))))
      (%cube st))))
 
-; The bottom line: the command or the play being typed, the steps made,
-; or the keys.
+; LINE's text with ▏ at its cursor.
+(def %marked
+  (fn (_ line)
+    ((fn (_ t at) (Str8 append (str-byte-sub t 0 at) "▏" (str-byte-sub t at (int- (str-byte-len t) at))))
+     (line text) (line point))))
+
+; The bottom line as a window shows it: the command or the play being
+; typed, the steps made, or the keys.
 (def %line-text
   (fn (_ st)
-    (match ((not (null? (%get st %command))) (Str8 append ":" (%get st %command) "▏"))
-           ((not (str=? (%get st %input) "")) (Str8 append "Play: " (%get st %input) "▏   Enter plays it, Esc clears"))
+    (match ((not (null? (%get st %command))) (Str8 append ":" (%marked (%get st %command))))
+           ((not (null? (%get st %input))) (Str8 append "Play: " (%marked (%get st %input)) "   Enter plays it, Esc clears"))
            ((not (null? (%get st %done))) (Str8 append "Made: " (Str8 join " " (List map %step-text (%get st %done))) "   ⌫ takes a step back"))
            ((not (null? (%choices st))) (%cube-prompt st))
            ((%lesson? st) (Str8 append (lesson-title (%get st %lesson)) " · h hint · n next · ? the lesson · :new leaves"))
@@ -1105,7 +1153,12 @@
     (Str8 append (if (int= (first s) BAR) "bar" (%num (int+ (first s) 1))) "/"
       (if (int< (%2nd s) 0) "off" (%num (int+ (%2nd s) 1))) (if (List ref 2 s) "*" ""))))
 
-(def %keys-line "click a checker, then where it goes · type a play · u back · h hint · n new · ? keys · q quit")
+; The keys and what they do, as the bottom row shows them.
+(def %keys
+  (list (list "click" "a checker, then where it goes") (list "type" "a play") (list "u" "back")
+        (list "h" "hint") (list "n" "new") (list "?" "keys") (list "q" "quit")))
+
+(def %keys-line (Str8 join " · " (List map (fn (_ k) (Str8 append (first k) " " (%2nd k))) %keys)))
 
 (def %help-lines
   (list "Click a checker, then the place it goes:"
@@ -1133,18 +1186,13 @@
            ((if (%get st %card) (%lesson? st) #f) (%card-lines (%get st %lesson)))
            (#t ()))))
 
-; LINES in a box over the board.
-(def %box!
-  (fn (_ screen rows cols lines)
-    (def w 50)
-    (def h (int+ 2 (List length lines)))
-    (def x (int/ (int- cols w) 2))
-    (def y (if (int< rows (int+ h 1)) 0 1))
-    (def style (Style make () %black 230))
-    (List for-each (fn (_ k) (Screen fill screen (int+ y k) x w style)) (List range 0 h))
-    (List for-each
-      (fn (_ i) (Screen put screen (int+ y (int+ 1 i)) (int+ x 3) (List ref i lines) style))
-      (List range 0 (List length lines)))))
+; The dialog over the board, the keys or a lesson's card: () when none.
+(def %over-dialog
+  (fn (_ st)
+    (match ((%get st %help) (Dialog make "Keys" %help-lines ()))
+           ((if (%get st %card) (%lesson? st) #f)
+             ((fn (_ i) (Dialog make (lesson-title i) (%card-body i) ())) (%get st %lesson)))
+           (#t ()))))
 
 ; ST drawn on SCREEN.
 (def tui-draw!
@@ -1164,7 +1212,7 @@
         (%numbers! st screen lay)
         (%dice! st screen lay)
         (%status! st screen rows (if (int< (%2nd lay) 0) 0 (%2nd lay)))
-        ((fn (_ lines) (unless (null? lines) (%box! screen rows cols lines))) (%over-lines st))))))
+        ((fn (_ d) (unless (null? d) (Dialog draw d screen (lit rounded) %bold))) (%over-dialog st))))))
 
 ; --- for a window -----------------------------------------------------------------
 
