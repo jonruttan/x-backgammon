@@ -183,8 +183,9 @@ away to move it by both.  The places it can go are marked.  The arrows
 and Enter do the same as the mouse, and picking the same checker again
 moves it by the larger die.  The play is made once the dice are used.
 A play can be typed too, the way it is written, starting with its first
-digit.  A play made for a side, the engine's or a roll with only one
-play, waits a moment so it can be watched.
+digit; Left and Right move in it, and Up and Down bring back the plays
+typed before, as on a command.  A play made for a side, the engine's
+or a roll with only one play, waits a moment so it can be watched.
 
     Backspace, u   take back a step, or your last play
     h              the engine's best plays of your roll

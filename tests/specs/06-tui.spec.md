@@ -73,6 +73,18 @@ row's edge is row 12, the top's row 2.
 ---
     "         12 11 10  9  8  7     6  5  4  3  2  1  off"
 
+### on 60 columns the status row keeps the points and the cube, the sides cut
+
+```backgammon
+(def st (spec-tui 'white 3 1))
+(def s (Screen make 20 60))
+(spec-draw! st s)
+(def row (Str8 trim-right (Screen row-text s 16)))
+(write (list (spec-has? "points 0-0  cube 1" row) (spec-has? "…" row)))
+```
+---
+    (#t #t)
+
 ### too small a terminal says so
 
 ```backgammon
@@ -190,6 +202,26 @@ row's edge is row 12, the top's row 2.
 ---
     "that is not a legal play of the roll: 24/18"
 
+### a play typed is edited where the cursor is: Left, then a character
+
+```backgammon
+(def st (spec-tui 'white 3 1))
+(spec-keys! st '("1" "3" "/" "1" "0" " " "6" "5" left "/" enter))
+(write (tui-last st))
+```
+---
+    "White rolled 3-1 and played 13/10 6/5."
+
+### Up on a play being typed brings back the one typed before
+
+```backgammon
+(def st (spec-tui 'white 3 1))
+(spec-keys! st '("2" "4" "/" "1" "8" enter "1" up enter))
+(write (tui-message st))
+```
+---
+    "that is not a legal play of the roll: 24/18"
+
 ### h gives the engine's best plays
 
 ```backgammon
@@ -239,20 +271,26 @@ row's edge is row 12, the top's row 2.
 
 ## keys
 
-### ? shows the keys, any key closes them, and q quits
+### ? shows the keys in a box titled Keys, any key closes them, and q quits
+
+The box is 19 rows, its 17 lines and a border, in the middle of 24: its
+top edge, the title in it, on row 2, its first line on row 3.
 
 ```backgammon
 (def st (spec-tui 'white 3 1))
 (def s (Screen make 24 80))
 (tui-key! st "?")
 (spec-draw! st s)
-(def shown (spec-has? "Click a checker, then the place it goes:" (Screen row-text s 2)))
+(def titled (spec-has? "╭ Keys ─" (Screen row-text s 2)))
+(def shown (spec-has? "│ Click a checker, then the place it goes:" (Screen row-text s 3)))
 (tui-key! st "x")
+(spec-draw! st s)
+(def closed (not (spec-has? "Click a checker" (Screen row-text s 3))))
 (tui-key! st "q")
-(write (list shown (tui-quit? st)))
+(write (list titled shown closed (tui-quit? st)))
 ```
 ---
-    (#t #t)
+    (#t #t #t #t)
 
 ### the mouse on the board is a place, off it nothing
 
