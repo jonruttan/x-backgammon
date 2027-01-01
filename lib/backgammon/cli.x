@@ -23,8 +23,8 @@
 (import backgammon/met MET-LENGTH)
 (import backgammon/app app-run)
 (import backgammon/window window-run)
-(import x/sys/sdl)
-(import x/sys/web)
+(import window/sdl)
+(import window/web)
 
 (def backgammon-version "0.1.0")
 

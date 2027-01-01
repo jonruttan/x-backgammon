@@ -23,8 +23,8 @@
 
 (module backgammon/window)
 
-(import x/sys/sdl)
-(import x/sys/web)
+(import window/sdl)
+(import window/web)
 (import x/sys/posix)
 (import x/sys/gc)
 (import x/type/vector)
