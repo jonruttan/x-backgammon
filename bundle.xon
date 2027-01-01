@@ -11,6 +11,9 @@
 ; The window board draws with the graphics library.
 (requires-bundle "gfx" "v0.2.0" "jonruttan/x-lib-gfx")
 
+; The window it is shown in: SDL's or a browser tab's.
+(requires-bundle "window" "v0.1.1" "jonruttan/x-lib-window")
+
 ; The terminal board's box and bars are tui's widgets; the lines typed on
 ; it are editor's.
 (requires-bundle "tui" "v0.2.0" "jonruttan/x-lib-tui")
